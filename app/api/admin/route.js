@@ -3,7 +3,7 @@ import { currentUser, json } from '@/lib/auth';
 async function guard() { const u = await currentUser(); return u?.isAdmin ? u : null; }
 export async function GET() {
   if (!await guard()) return json({ error: 'Khusus owner' }, 403);
-  await ensureSchema();
+  try { await ensureSchema(); } catch (e) { console.error('admin_get_failed', e.message); return json({ error: 'Data admin gagal dimuat.' }, 500); }
   const [users, campaigns, subs, wds] = await Promise.all([
     db().query('SELECT id,email,name,role,verified,balance,tiktok,youtube,instagram FROM users ORDER BY id DESC'),
     db().query('SELECT c.*,u.email AS owner_email FROM campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.id DESC'),
@@ -16,12 +16,14 @@ export async function POST(req) {
   const admin = await guard(); if (!admin) return json({ error: 'Khusus owner' }, 403);
   const b = await req.json().catch(() => ({}));
   try {
-    if (b.action === 'activateUser') await db().query('UPDATE users SET verified=true,verify_code=NULL WHERE id=$1', [b.id]);
+    if (b.action === 'activateUser') { const r = await db().query('UPDATE users SET verified=true,verify_code=NULL WHERE id=$1', [b.id]); if (!r.rowCount) throw new Error('User tidak ditemukan'); }
     else if (b.action === 'confirmFunding') {
       await tx(async c => {
         const { rows } = await c.query('SELECT * FROM campaigns WHERE id=$1 FOR UPDATE', [b.id]);
         const camp = rows[0]; if (!camp) throw new Error('Campaign tidak ditemukan');
-        const amt = Math.floor(Number(b.amount) || Number(camp.budget));
+        if (camp.status !== 'pending_funding') throw new Error('Dana campaign ini sudah terkonfirmasi / statusnya bukan menunggu dana');
+        if (Number(camp.funded_amount) >= Number(camp.budget)) throw new Error('Dana campaign sudah penuh, tidak perlu konfirmasi lagi');
+        const amt = Math.min(Math.floor(Number(b.amount) || Number(camp.budget)), Number(camp.budget) - Number(camp.funded_amount));
         if (amt <= 0) throw new Error('Nominal dana tidak valid');
         const funded = Number(camp.funded_amount) + amt;
         const status = funded >= Number(camp.budget) ? 'active' : 'pending_funding';
@@ -33,7 +35,7 @@ export async function POST(req) {
         const { rows } = await db().query('SELECT funded_amount,budget FROM campaigns WHERE id=$1', [b.id]);
         if (!rows[0] || Number(rows[0].funded_amount) < Number(rows[0].budget)) return json({ error: 'Dana brand belum penuh, campaign belum bisa aktif' }, 400);
       }
-      await db().query('UPDATE campaigns SET status=$1,status_reason=$2 WHERE id=$3', [b.status, String(b.note||'').slice(0,500), b.id]);
+      const r = await db().query('UPDATE campaigns SET status=$1,status_reason=$2 WHERE id=$3', [b.status, String(b.note||'').slice(0,500), b.id]); if (!r.rowCount) throw new Error('Campaign tidak ditemukan');
     } else if (b.action === 'withdrawal') {
       if (!['paid','rejected'].includes(b.status)) return json({ error: 'Status tidak valid' }, 400);
       await tx(async c => {
