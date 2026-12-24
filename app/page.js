@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 const rp=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
 const num=n=>Number(n||0).toLocaleString('id-ID');
 async function api(url,opt){const r=await fetch(url,{headers:{'content-type':'application/json'},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Gagal');return d;}
@@ -20,7 +20,8 @@ export default function Page(){
  async function load(){
   const me=await api('/api/auth/me').catch(()=>({user:null}));setUser(me.user);
   if(me.user)setView(v=>v==='home'||v==='auth'?'dashboard':v);
-  const c=await api('/api/campaigns').catch(()=>({campaigns:[]}));setCampaigns(c.campaigns||[]);
+  const c=await api('/api/campaigns').catch(e=>{setMsg(e.message);return{campaigns:[]};});setCampaigns(c.campaigns||[]);
+  setSelected(sel=>sel?(c.campaigns||[]).find(x=>x.id===sel.id)||sel:sel);
   if(me.user){
    const [s,bs,mc,w]=await Promise.all([api('/api/submissions').catch(()=>({submissions:[]})),api('/api/submissions?scope=brand').catch(()=>({submissions:[]})),api('/api/campaigns?mine=1').catch(()=>({campaigns:[]})),api('/api/withdrawals').catch(()=>({withdrawals:[]}))]);
    setSubs(s.submissions||[]);setBrandSubs(bs.submissions||[]);setMyCampaigns(mc.campaigns||[]);setWds(w.withdrawals||[]);
@@ -28,15 +29,19 @@ export default function Page(){
   } else {setSubs([]);setBrandSubs([]);setMyCampaigns([]);setWds([]);setAdmin(null);}
   setLoading(false);
  }
- useEffect(()=>{const q=new URLSearchParams(location.search);if(q.get('error')==='google')setMsg('Login Google gagal, coba lagi ya.');
-  load().then(()=>{const v=q.get('view');if(v)setView(v);});},[]);
+ useEffect(()=>{const q=new URLSearchParams(location.search);
+  const gerr={google:'Login Google gagal, coba lagi ya.',google_state:'Sesi login Google kedaluwarsa atau pindah browser. Klik Lanjut dengan Google lagi dari browser yang sama ya.',google_denied:'Login Google dibatalkan. Klik Lanjut dengan Google kalau mau coba lagi.',google_token:'Google menolak proses login. Coba lagi sebentar ya; kalau terus gagal, kabari admin.',google_userinfo:'Data akun Google gagal dibaca. Coba lagi ya.',google_unverified:'Email Google kamu belum terverifikasi di Google. Verifikasi dulu atau daftar pakai email.',google_config:'Login Google belum terhubung di server. Kabari admin ya.',google_db:'Akun gagal dibuat di server. Coba lagi sebentar ya.',google_oauth:'Login Google gagal dari sisi Google. Coba lagi ya.'};
+  if(gerr[q.get('error')])setMsg(gerr[q.get('error')]);
+  load().then(()=>{const v=q.get('view');const ok=['home','how','marketplace','dashboard','myclips','wallet','auth','verify','brand','profile','admin'];
+   if(v&&ok.includes(v))setView(v);});},[]);
  function go(v){setView(v);window.scrollTo({top:0,behavior:'smooth'});}
  function needLogin(role){if(!user){setForm(f=>({...f,role}));setAuthMode('register');go('auth');return;}
   if(!user.role_chosen){go('dashboard');setMsg('Pilih peran dulu ya: Brand, Clipper, atau Keduanya.');return;}
   if(role==='brand'&&!(user.role==='brand'||user.role==='both'||user.isAdmin)){go('dashboard');setMsg('Akun kamu peran Clipper. Ganti peran di Profil kalau mau buat campaign.');return;}
   go(role==='brand'?'brand':'marketplace');}
  async function chooseRole(role){await act(async()=>{await api('/api/auth/me',{method:'PUT',body:JSON.stringify({role})});setView(role==='brand'?'brand':'dashboard');return{message:'Peran tersimpan: '+roleLabel(role)};});}
- async function act(fn){setMsg('');try{const d=await fn();setMsg(d.message||'Berhasil');await load();return d;}catch(e){setMsg(e.message);}}
+ const busy=useRef(false);
+ async function act(fn){if(busy.current)return;busy.current=true;setMsg('');try{const d=await fn();setMsg(d.message||'Berhasil');await load();return d;}catch(e){setMsg(e.message);}finally{busy.current=false;}}
  const filtered=useMemo(()=>{let rows=campaigns.filter(c=>(platform==='all'||String(c.platforms||'').toLowerCase().includes(platform))&&(`${c.title} ${c.brand_name} ${c.brief} ${c.hashtags}`.toLowerCase().includes(query.toLowerCase())));
   if(sort==='rate')rows=[...rows].sort((a,b)=>b.rate_per_1000-a.rate_per_1000);
   if(sort==='budget')rows=[...rows].sort((a,b)=>remaining(b)-remaining(a));
@@ -50,9 +55,9 @@ export default function Page(){
  return <><header className="topbar"><div className="topbar-in">
   <div className="logo" onClick={()=>go(user?'dashboard':'home')}>FYP<span>AY</span></div><span className="sp"/>
   <nav className="navlinks">
-   {navBtn('marketplace','Marketplace')}
+   <button className={`${view==='marketplace'?'on':''} hide-s`} onClick={()=>go('marketplace')}>Marketplace</button>
    {!user&&<>{navBtn('how','Cara Kerja',1)}<button onClick={()=>{setAuthMode('login');go('auth');}}>Masuk</button><button className="balance-pill" onClick={()=>{setAuthMode('register');go('auth');}}>Daftar Gratis</button></>}
-   {user&&<>{navBtn('dashboard','Dashboard')}{navBtn('myclips','Klip Saya',1)}{navBtn('brand','Brand',1)}
+   {user&&<>{navBtn('dashboard','Dashboard')}{navBtn('myclips','Klip Saya',1)}<button className={`hide-m ${view==='brand'?'on':''}`} onClick={()=>needLogin('brand')}>Brand</button>
     <button className="balance-pill" onClick={()=>go('wallet')}>{rp(user.balance)}</button>
     <button className="hide-m" onClick={()=>{setForm(user);go('profile');}}>Profil</button>
     {user.isAdmin&&navBtn('admin','Admin')}
@@ -115,6 +120,7 @@ export default function Page(){
     <select value={sort} onChange={e=>setSort(e.target.value)}><option value="new">Terbaru</option><option value="rate">Rate tertinggi</option><option value="budget">Budget terbesar</option><option value="deadline">Deadline terdekat</option></select></div>
    <CampaignGrid campaigns={filtered} open={c=>{setSelected(c);setDetailTab('detail');setBriefAck(false);go('detail');}} user={user} needLogin={needLogin}/></>}
 
+  {view==='detail'&&!selected&&<Empty title="Campaign tidak ditemukan" text="Pilih campaign dari marketplace ya." action={<button onClick={()=>go('marketplace')}>Ke Marketplace</button>}/>}
   {view==='detail'&&selected&&<CampaignDetail c={selected} user={user} needLogin={needLogin} form={form} set={set} act={act} back={()=>go('marketplace')} subs={subs.filter(x=>x.campaign_id===selected.id)} tab={detailTab} setTab={setDetailTab} ack={briefAck} setAck={setBriefAck} go={go}/>}
 
   {view==='dashboard'&&(user?<>
@@ -157,7 +163,7 @@ export default function Page(){
     <h2 style={{fontSize:36,letterSpacing:'-.04em'}}>Satu akun untuk brand dan clipper.</h2>
     <ul className="checklist"><li>Login Google langsung masuk dashboard</li><li>Marketplace campaign dalam Rupiah</li><li>Saldo, klip, dan campaign terpantau jelas</li><li>Admin tidak tampil untuk pengguna biasa</li></ul></div>
    <div className="card"><div className="tabs"><button className={authMode==='login'?'on':''} onClick={()=>setAuthMode('login')}>Masuk</button><button className={authMode==='register'?'on':''} onClick={()=>setAuthMode('register')}>Daftar</button></div>
-    <a href="/api/auth/google"><button className="google">Lanjut dengan Google</button></a><div className="divider">atau email</div>
+    <a href="/api/auth/google" className="google-btn">Lanjut dengan Google</a><div className="divider">atau email</div>
     {authMode==='register'&&<><label>Nama</label><input onChange={e=>set('name',e.target.value)}/><label>Peran</label><select value={form.role||'clipper'} onChange={e=>set('role',e.target.value)}><option value="clipper">Clipper</option><option value="brand">Brand</option><option value="both">Keduanya</option></select></>}
     <label>Email</label><input type="email" onChange={e=>set('email',e.target.value)}/>
     <label>Password</label><input type="password" onChange={e=>set('password',e.target.value)}/>
@@ -167,9 +173,11 @@ export default function Page(){
 
   {view==='verify'&&<div className="card" style={{maxWidth:560,margin:'42px auto'}}><h2>Verifikasi email</h2><p className="muted">Masukkan kode 6 digit yang dikirim ke email kamu. Kalau email belum terhubung, hubungi admin untuk aktivasi manual.</p>
    <label>Email</label><input value={form.email||''} onChange={e=>set('email',e.target.value)}/><label>Kode</label><input inputMode="numeric" onChange={e=>set('code',e.target.value)}/>
-   <button onClick={()=>act(async()=>{await api('/api/auth/verify',{method:'POST',body:JSON.stringify(form)});setView('dashboard');return{message:'Email terverifikasi'};})}>Verifikasi & Masuk Dashboard</button></div>}
+   <button onClick={()=>act(async()=>{await api('/api/auth/verify',{method:'POST',body:JSON.stringify(form)});setView('dashboard');return{message:'Email terverifikasi'};})}>Verifikasi & Masuk Dashboard</button>{' '}
+   <button className="ghost" onClick={()=>act(()=>api('/api/auth/resend',{method:'POST',body:JSON.stringify({email:form.email})}))}>Kirim Ulang Kode</button>{' '}
+   <button className="ghost" onClick={()=>{setAuthMode('login');go('auth');}}>Kembali Masuk</button></div>}
 
-  {view==='brand'&&(user?<>
+  {view==='brand'&&(user&&!(user.role==='brand'||user.role==='both'||user.isAdmin)?<div className="empty" style={{marginTop:42}}><div className="icon">🏷️</div><h3>Akun kamu peran {roleLabel(user.role)}</h3><p className="muted">Buat campaign khusus peran Brand. Ganti peran di Profil jadi Brand atau Keduanya dulu ya.</p><button onClick={()=>{setForm(user);go('profile');}}>Ganti Peran di Profil</button></div>:user?<>
    <span className="eyebrow">Brand center</span><h1 className="page-title">Campaign dan review klip</h1>
    <div className="stack"><div className="card"><h2>Buat Campaign</h2>
     <div className="wizard-steps">{['1 · Info & Brief','2 · Budget & Rate','3 · Review'].map((l,i)=><button key={l} className={wizard===i+1?'on':''} onClick={()=>setWizard(i+1)}>{l}</button>)}</div>
@@ -183,7 +191,7 @@ export default function Page(){
     <div><label>Min views dibayar</label><input type="number" value={form.min_views||1000} onChange={e=>set('min_views',e.target.value)}/></div>
     <div><label>Max views per klip</label><input type="number" value={form.max_views||2000000} onChange={e=>set('max_views',e.target.value)}/></div>
     <div><label>Cap payout per klip (0 = tanpa cap)</label><input type="number" value={form.cap_payout||0} onChange={e=>set('cap_payout',e.target.value)}/></div>
-    <div><label>Deadline</label><input type="date" value={form.deadline||''} onChange={e=>set('deadline',e.target.value)}/></div></div>
+    <div><label>Deadline</label><input type="date" min={new Date().toISOString().slice(0,10)} value={form.deadline||''} onChange={e=>set('deadline',e.target.value)}/></div></div>
     {budget>0&&Number(form.rate_per_1000)>0&&<p className="toast">Fee platform 10%: {rp(fee)} · Budget kreator: {rp(budget-fee)} · Estimasi views terbayar: <b>{num(Math.floor((budget-fee)/Number(form.rate_per_1000))*1000)} views</b></p>}
     <button className="ghost" onClick={()=>setWizard(1)}>← Kembali</button>{' '}<button disabled={!(budget>=10000&&Number(form.rate_per_1000)>0)} onClick={()=>setWizard(3)}>Lanjut: Review →</button></>}
     {wizard===3&&<><div className="meta review-meta">
@@ -213,11 +221,13 @@ export default function Page(){
    {[['name','Nama'],['tiktok','Username TikTok'],['youtube','Channel YouTube'],['instagram','Username Instagram'],['payout_method','Metode payout (DANA/OVO/GoPay/Bank)'],['payout_account','Nomor akun payout']].map(([k,l])=><div key={k}><label>{l}</label><input value={form[k]||''} onChange={e=>set(k,e.target.value)}/></div>)}</div>
    <button onClick={()=>act(()=>api('/api/auth/me',{method:'PUT',body:JSON.stringify(form)}))}>Simpan Profil</button></div></>:<Gate go={()=>go('auth')}/>)}
 
+  {view==='admin'&&user?.isAdmin&&!admin&&<Empty title="Data admin gagal dimuat" text="Coba refresh halaman. Kalau terus gagal, cek koneksi database server." action={<button onClick={()=>load()}>Muat Ulang</button>}/>}
+  {view==='admin'&&!user?.isAdmin&&<Gate go={()=>go(user?'dashboard':'auth')}/>}
   {view==='admin'&&user?.isAdmin&&admin&&<><span className="eyebrow">Owner only</span><h1 className="page-title">Admin FYPay</h1>
    <section className="kpis"><div className="kpi"><span>Dana brand masuk</span><b>{rp(admin.totals?.funded)}</b></div><div className="kpi"><span>Fee platform</span><b>{rp(admin.totals?.fees)}</b></div><div className="kpi"><span>Payout kreator</span><b>{rp(admin.totals?.spent)}</b></div><div className="kpi"><span>Refund brand</span><b>{rp(admin.totals?.refunded)}</b></div></section>
    <div className="stack">
-   <div className="card"><h2>User</h2>{admin.users.map(u=><div className="row" key={u.id}><div><b>{u.email}</b><div className="muted">{roleLabel(u.role)} · {u.verified?'terverifikasi':'belum verifikasi'} · saldo {rp(u.balance)}</div></div>{!u.verified&&<button className="small" onClick={()=>act(()=>api('/api/admin',{method:'POST',body:JSON.stringify({action:'activateUser',id:u.id})}))}>Aktifkan</button>}</div>)}</div>
-   <div className="card"><h2>Campaign & dana brand</h2>{admin.campaigns.map(c=><div className="row" key={c.id}><div style={{flex:1}}><b>{c.title}</b> <span className={badgeClass(c.status)}>{statusLabel(c.status)}</span><div className="muted">{c.owner_email} · budget {rp(c.budget)} · fee {rp(c.platform_fee)} · masuk {rp(c.funded_amount)} · terpakai {rp(c.spent)}</div>
+   <div className="card"><h2>User</h2>{!admin.users.length?<Empty small title="Belum ada user" text="User terdaftar muncul di sini."/>:admin.users.map(u=><div className="row" key={u.id}><div><b>{u.email}</b><div className="muted">{roleLabel(u.role)} · {u.verified?'terverifikasi':'belum verifikasi'} · saldo {rp(u.balance)}</div></div>{!u.verified&&<button className="small" onClick={()=>act(()=>api('/api/admin',{method:'POST',body:JSON.stringify({action:'activateUser',id:u.id})}))}>Aktifkan</button>}</div>)}</div>
+   <div className="card"><h2>Campaign & dana brand</h2>{!admin.campaigns.length?<Empty small title="Belum ada campaign" text="Campaign brand muncul di sini untuk konfirmasi dana."/>:admin.campaigns.map(c=><div className="row" key={c.id}><div style={{flex:1}}><b>{c.title}</b> <span className={badgeClass(c.status)}>{statusLabel(c.status)}</span><div className="muted">{c.owner_email} · budget {rp(c.budget)} · fee {rp(c.platform_fee)} · masuk {rp(c.funded_amount)} · terpakai {rp(c.spent)}</div>
     <input placeholder="Nominal transfer masuk" type="number" onChange={e=>set('fund'+c.id,e.target.value)}/><input placeholder="Alasan status (jeda/selesai/ditolak)" onChange={e=>set('cnote'+c.id,e.target.value)}/></div><div className="cta" style={{margin:0}}>
     <button className="small" onClick={()=>act(()=>api('/api/admin',{method:'POST',body:JSON.stringify({action:'confirmFunding',id:c.id,amount:form['fund'+c.id]||c.budget})}))}>Konfirmasi Dana</button>
     {['paused','ended','rejected'].map(st=><button key={st} className="ghost small" onClick={()=>act(()=>api('/api/admin',{method:'POST',body:JSON.stringify({action:'campaignStatus',id:c.id,status:st,note:form['cnote'+c.id]||''})}))}>{statusLabel(st)}</button>)}</div></div>)}</div>
@@ -257,7 +267,8 @@ function CampaignGrid({campaigns,open,user,needLogin}){
  </article>;})}</div>;}
 function CampaignDetail({c,user,needLogin,form,set,act,back,subs,tab,setTab,ack,setAck,go}){
  const rem=remaining(c),pct=c.creator_budget?Math.min(100,Number(c.spent)/Number(c.creator_budget)*100):0;
- const estViews=Number(form.estViews||10000),est=Math.min(rem,Math.floor(Math.min(estViews,Number(c.max_views||estViews))/1000*Number(c.rate_per_1000||0)));
+ const estViews=Number(form.estViews||10000);let est=Math.floor(Math.min(estViews,Number(c.max_views||estViews))/1000)*Number(c.rate_per_1000||0);
+ if(Number(c.cap_payout)>0)est=Math.min(est,Number(c.cap_payout));est=Math.min(rem,est);
  return <><button className="ghost small" onClick={back} style={{marginTop:24}}>← Campaigns</button>
  <div className="detail" style={{marginTop:18}}><div className="stack" style={{margin:0}}>
   <section className="card"><div className="brandrow"><div className="avatar">{String(c.brand_name||'F').slice(0,1).toUpperCase()}</div><div><b>{c.brand_name}</b><div className="muted">{c.platforms}</div></div><span className="sp"/><span className={badgeClass(c.status)}>Campaign: {statusLabel(c.status)}</span></div>
