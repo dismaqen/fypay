@@ -2,14 +2,14 @@ import { db, ensureSchema, tx } from '@/lib/db';
 import { currentUser, json } from '@/lib/auth';
 export async function GET() {
   const u = await currentUser(); if (!u) return json({ error: 'Login dulu' }, 401);
-  await ensureSchema();
+  try { await ensureSchema(); } catch (e) { console.error('withdrawals_get_failed', e.message); return json({ error: 'Riwayat penarikan gagal dimuat.' }, 500); }
   const { rows } = await db().query('SELECT w.*,c.title AS campaign_title FROM withdrawals w LEFT JOIN campaigns c ON c.id=w.campaign_id WHERE w.user_id=$1 ORDER BY w.id DESC', [u.id]);
   return json({ withdrawals: rows });
 }
 export async function POST(req) {
   const u = await currentUser(); if (!u) return json({ error: 'Login dulu' }, 401);
   const b = await req.json().catch(() => ({}));
-  const method = b.method || u.payout_method, account = b.account || u.payout_account;
+  const method = String(b.method || u.payout_method || '').slice(0, 50), account = String(b.account || u.payout_account || '').slice(0, 100);
   if (!method || !account) return json({ error: 'Isi metode dan nomor akun payout di Profil dulu' }, 400);
   try {
     if (b.kind === 'brand_refund') {
