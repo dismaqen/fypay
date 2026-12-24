@@ -33,7 +33,7 @@ export async function POST(req) {
         const { rows } = await db().query('SELECT funded_amount,budget FROM campaigns WHERE id=$1', [b.id]);
         if (!rows[0] || Number(rows[0].funded_amount) < Number(rows[0].budget)) return json({ error: 'Dana brand belum penuh, campaign belum bisa aktif' }, 400);
       }
-      await db().query('UPDATE campaigns SET status=$1 WHERE id=$2', [b.status, b.id]);
+      await db().query('UPDATE campaigns SET status=$1,status_reason=$2 WHERE id=$3', [b.status, String(b.note||'').slice(0,500), b.id]);
     } else if (b.action === 'withdrawal') {
       if (!['paid','rejected'].includes(b.status)) return json({ error: 'Status tidak valid' }, 400);
       await tx(async c => {
