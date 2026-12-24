@@ -6,10 +6,10 @@ export async function GET(req) {
   await ensureSchema();
   const scope = new URL(req.url).searchParams.get('scope');
   if (scope === 'brand') {
-    const { rows } = await db().query('SELECT s.*,c.title,c.owner_id,u.email,u.tiktok,u.youtube,u.instagram FROM submissions s JOIN campaigns c ON c.id=s.campaign_id JOIN users u ON u.id=s.user_id WHERE c.owner_id=$1 ORDER BY s.id DESC', [u.id]);
+    const { rows } = await db().query('SELECT s.*,c.title,c.brand_name,c.rate_per_1000,c.status AS campaign_status,c.owner_id,u.email,u.tiktok,u.youtube,u.instagram FROM submissions s JOIN campaigns c ON c.id=s.campaign_id JOIN users u ON u.id=s.user_id WHERE c.owner_id=$1 ORDER BY s.id DESC', [u.id]);
     return json({ submissions: rows });
   }
-  const { rows } = await db().query('SELECT s.*,c.title FROM submissions s JOIN campaigns c ON c.id=s.campaign_id WHERE s.user_id=$1 ORDER BY s.id DESC', [u.id]);
+  const { rows } = await db().query('SELECT s.*,c.title,c.brand_name,c.rate_per_1000,c.status AS campaign_status FROM submissions s JOIN campaigns c ON c.id=s.campaign_id WHERE s.user_id=$1 ORDER BY s.id DESC', [u.id]);
   return json({ submissions: rows });
 }
 export async function POST(req) {
@@ -17,6 +17,7 @@ export async function POST(req) {
   if (!canClip(u)) return json({ error: 'Akun ini bukan clipper. Ubah peran di Profil jadi Clipper/Keduanya.' }, 403);
   const b = await req.json().catch(() => ({}));
   if (!/^https:\/\//.test(b.clip_url || '')) return json({ error: 'Link klip harus https' }, 400);
+  if (b.brief_ack !== true) return json({ error: 'Centang dulu: sudah baca brief & aturan campaign' }, 400);
   try {
     const out = await tx(async c => {
       const { rows: camps } = await c.query("SELECT * FROM campaigns WHERE id=$1 AND status='active' AND (deadline IS NULL OR deadline>=CURRENT_DATE) FOR UPDATE", [b.campaign_id]);
@@ -47,7 +48,10 @@ export async function PATCH(req) {
       const payout = b.status === 'approved' ? payoutFor({ views, rate_per_1000: s.rate_per_1000, min_views: s.min_views, max_views: s.max_views, cap_payout: s.cap_payout, remaining }) : 0;
       if (b.status === 'approved' && views < Number(s.min_views)) throw Object.assign(new Error(`Views belum mencapai minimum ${s.min_views}`), { status: 400 });
       if (b.status === 'approved' && payout <= 0) throw Object.assign(new Error('Budget kreator campaign sudah habis'), { status: 400 });
-      await c.query('UPDATE submissions SET status=$1,views=$2,payout=$3,reviewed_by=$4,reviewed_at=now() WHERE id=$5', [b.status, views, payout, u.id, b.id]);
+      const reason = String(b.reason || '').trim().slice(0, 500);
+      if (b.status === 'rejected' && !reason) throw Object.assign(new Error('Isi alasan penolakan biar kreator tahu yang harus diperbaiki'), { status: 400 });
+      const payment_status = b.status === 'approved' && payout > 0 ? 'credited' : 'not_paid';
+      await c.query('UPDATE submissions SET status=$1,views=$2,payout=$3,reviewed_by=$4,reviewed_at=now(),payment_status=$5,review_reason=$6 WHERE id=$7', [b.status, views, payout, u.id, payment_status, reason, b.id]);
       if (payout > 0) {
         await c.query('UPDATE users SET balance=balance+$1 WHERE id=$2', [payout, s.user_id]);
         await c.query('UPDATE campaigns SET spent=spent+$1 WHERE id=$2', [payout, s.campaign_id]);
