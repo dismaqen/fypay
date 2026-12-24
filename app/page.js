@@ -59,7 +59,7 @@ export default function Page() {
         <button onClick={() => act(() => api('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'review', id: s.id, status: 'approved', views: form['views' + s.id] }) }))}>Approve</button>{' '}
         <button className="ghost" onClick={() => act(() => api('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'review', id: s.id, status: 'rejected', views: 0 }) }))}>Reject</button></p>)}</div>
       <div className="card"><h3>Penarikan</h3>{admin.withdrawals.map(w => <p key={w.id}>{w.email} · {rp(w.amount)} · {w.method} {w.account} · {w.status} <button onClick={() => act(() => api('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'withdrawal', id: w.id, status: 'paid' }) }))}>Tandai dibayar</button></p>)}</div></div>}
-    <footer className="muted" style={{ padding: '30px 0' }}>FYPay — posting klip, dibayar dari views.</footer>
+    <footer className="muted" style={{ padding: '30px 0' }}>FYPay — posting klip, dibayar dari views. · <a href="/privacy">Kebijakan Privasi</a> · <a href="/terms">Syarat &amp; Ketentuan</a></footer>
   </div>;
 }
 function Gate({ go }) { return <div className="card"><h2>Login dulu</h2><p className="muted">Buat campaign wajib daftar/login akun dulu.</p><button onClick={go}>Masuk / Daftar</button></div>; }
