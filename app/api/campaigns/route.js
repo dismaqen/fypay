@@ -11,7 +11,7 @@ export async function GET(req) {
       const { rows } = await db().query('SELECT * FROM campaigns WHERE owner_id=$1 ORDER BY id DESC', [u.id]);
       return json({ campaigns: rows });
     }
-    const { rows } = await db().query(`SELECT id,brand_name,title,brief,hashtags,material_url,platforms,rate_per_1000,budget,platform_fee,creator_budget,spent,min_views,max_views,cap_payout,deadline,status,created_at FROM campaigns WHERE status='active' AND (deadline IS NULL OR deadline>=CURRENT_DATE) ORDER BY id DESC`);
+    const { rows } = await db().query(`SELECT c.id,c.brand_name,c.title,c.brief,c.hashtags,c.material_url,c.platforms,c.rate_per_1000,c.budget,c.platform_fee,c.creator_budget,c.spent,c.refunded_amount,c.min_views,c.max_views,c.cap_payout,c.deadline,c.status,c.status_reason,c.created_at,(SELECT COUNT(*)::int FROM submissions s WHERE s.campaign_id=c.id) AS submissions_count,(SELECT COALESCE(SUM(s.views),0) FROM submissions s WHERE s.campaign_id=c.id AND s.status='approved') AS approved_views FROM campaigns c WHERE c.status='active' AND (c.deadline IS NULL OR c.deadline>=CURRENT_DATE) ORDER BY c.id DESC`);
     return json({ campaigns: rows });
   } catch (e) { return json({ campaigns: [], error: e.message }); }
 }
