@@ -37,4 +37,7 @@ npm run dev
 - Brand: daftar/login → Buat Campaign (brief, hashtag, materi, rate/1.000 views, budget, deadline).
 - Clipper: daftar/login → Join Campaign → submit link klip TikTok/Reels/Shorts.
 - Admin (owner): aktivasi user manual, review klip + isi views terverifikasi → payout otomatis ke saldo clipper (dibatasi budget & max views), proses penarikan.
-- Fee platform disarankan 10% dari budget brand, dicatat manual di luar sistem untuk awal.
+- Fee platform tetap 10% dari budget total brand; 90% adalah budget kreator, kreator tidak dipotong.
+- Dana brand ditransfer manual ke admin, dicatat per campaign (`funded_amount`), campaign aktif hanya setelah admin konfirmasi dana penuh.
+- Brand/admin mereview klip dan mengisi views terverifikasi; payout masuk saldo kreator sekali saja, dibatasi min/max views, cap per klip, dan sisa budget kreator.
+- Sisa budget kreator bisa diminta kembali brand; penarikan kreator dan refund brand diproses manual admin.
