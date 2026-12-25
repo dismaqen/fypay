@@ -40,6 +40,6 @@ export async function POST(req) {
     `INSERT INTO campaigns(owner_id,brand_name,title,brief,hashtags,material_url,platforms,rate_per_1000,budget,platform_fee,creator_budget,min_views,max_views,cap_payout,deadline,status)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'pending_funding') RETURNING *`,
     [u.id, String(b.brand_name || u.name || u.email).slice(0,100), b.title.trim().slice(0,200), String(b.brief || '').slice(0,5000), String(b.hashtags || '').slice(0,500), material.slice(0,1000), platforms.join(', '), rate, split.budget, split.platform_fee, split.creator_budget, min, max, cap, deadline]);
-  return json({ campaign: rows[0], message: 'Campaign dibuat. Transfer budget manual ke admin, campaign aktif setelah dana terkonfirmasi.' });
+  return json({ campaign: rows[0], message: 'Campaign dibuat. Buka menu Deposit Budget, transfer ke akun deposit FYPay sesuai instruksi + kode unik, lalu kirim link bukti. Campaign aktif setelah deposit terkonfirmasi admin.' });
  } catch (e) { console.error('campaign_create_failed', e.message); return json({ error: 'Campaign gagal dibuat, coba lagi ya.' }, 500); }
 }
