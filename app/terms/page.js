@@ -20,7 +20,7 @@ export default function TermsPage() {
       <ul>
         <li>Brand mengatur campaign sendiri: brief, hashtag wajib, tautan materi, platform, rate per 1.000 views, budget total, batas views, dan deadline.</li>
         <li>Fee platform FYPay 10% dari budget total brand; 90% sisanya adalah budget kreator dan kreator tidak dipotong lagi.</li>
-        <li>Dana brand ditransfer manual ke admin dan dicatat per campaign. Campaign hanya aktif setelah dana terkonfirmasi. Sisa budget kreator yang tidak terpakai dapat diminta kembali oleh brand dan diproses manual; fee platform tidak dikembalikan setelah campaign aktif.</li>
+        <li>Dana brand didepositkan manual ke akun deposit FYPay (bank/e-wallet) yang tampil di halaman Deposit Budget, memakai nominal + kode unik sesuai instruksi, lalu brand mengirim link bukti transfer. Deposit dicatat per campaign dan campaign hanya aktif setelah deposit terkonfirmasi admin dan dana penuh. Pastikan nomor tujuan dan total transfer persis seperti instruksi; kesalahan transfer di luar instruksi adalah tanggung jawab brand. Sisa budget kreator yang tidak terpakai dapat diminta kembali oleh brand dan diproses manual; fee platform tidak dikembalikan setelah campaign aktif.</li>
         <li>Budget kreator dipakai membayar clipper sesuai rate yang tertera. Campaign berhenti menghasilkan payout baru bila budget kreator habis atau deadline lewat.</li>
         <li>Brief dan materi tidak boleh melanggar hukum, hak cipta pihak lain, atau kebijakan platform tujuan.</li>
       </ul>
