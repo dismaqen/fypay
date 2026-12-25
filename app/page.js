@@ -4,16 +4,17 @@ const rp=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
 const num=n=>Number(n||0).toLocaleString('id-ID');
 async function api(url,opt){const r=await fetch(url,{headers:{'content-type':'application/json'},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Gagal');return d;}
 const roleLabel=r=>({brand:'Brand',clipper:'Clipper',both:'Brand + Clipper'}[r]||'Belum pilih peran');
-const statusLabel=s=>({active:'Aktif',pending_funding:'Menunggu dana',paused:'Jeda',ended:'Selesai',rejected:'Ditolak',pending:'Menunggu review',approved:'Disetujui',paid:'Dibayar'}[s]||s);
+const statusLabel=s=>({active:'Aktif',pending_funding:'Menunggu dana',paused:'Jeda',ended:'Selesai',rejected:'Ditolak',pending:'Menunggu review',approved:'Disetujui',paid:'Dibayar',confirmed:'Terkonfirmasi'}[s]||s);
+const depLabel=s=>({pending:'Menunggu konfirmasi',confirmed:'Terkonfirmasi',rejected:'Ditolak'}[s]||s);
 const payLabel=s=>({unpaid:'Belum dibayar',credited:'Masuk saldo',not_paid:'Tidak dibayar',pending:'Penarikan diproses',paid:'Sudah ditransfer',rejected:'Penarikan ditolak'}[s]||s||'Belum dibayar');
-const badgeClass=s=>['active','approved','paid','credited'].includes(s)?'badge green':['rejected','not_paid'].includes(s)?'badge red':'badge amber';
+const badgeClass=s=>['active','approved','paid','credited','confirmed'].includes(s)?'badge green':['rejected','not_paid'].includes(s)?'badge red':'badge amber';
 const remaining=c=>Math.max(0,Number(c.creator_budget||0)-Number(c.spent||0)-Number(c.refunded_amount||0));
 const fmtDate=d=>d?new Date(d).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'}):'Tanpa deadline';
 
 export default function Page(){
  const [user,setUser]=useState(null),[campaigns,setCampaigns]=useState([]),[myCampaigns,setMyCampaigns]=useState([]);
  const [view,setView]=useState('home'),[msg,setMsg]=useState(''),[form,setForm]=useState({}),[loading,setLoading]=useState(true);
- const [admin,setAdmin]=useState(null),[subs,setSubs]=useState([]),[brandSubs,setBrandSubs]=useState([]),[wds,setWds]=useState([]);
+ const [admin,setAdmin]=useState(null),[subs,setSubs]=useState([]),[brandSubs,setBrandSubs]=useState([]),[wds,setWds]=useState([]),[depData,setDepData]=useState({methods:[],deposits:[]}),[depInstr,setDepInstr]=useState(null);
  const [selected,setSelected]=useState(null),[query,setQuery]=useState(''),[platform,setPlatform]=useState('all'),[sort,setSort]=useState('new'),[authMode,setAuthMode]=useState('login');
  const [clipTab,setClipTab]=useState('all'),[detailTab,setDetailTab]=useState('detail'),[briefAck,setBriefAck]=useState(false),[wizard,setWizard]=useState(1),[calc,setCalc]=useState({budget:1000000,rate:7000});
  const set=(k,v)=>setForm(f=>({...f,[k]:v}));
@@ -23,22 +24,27 @@ export default function Page(){
   const c=await api('/api/campaigns').catch(e=>{setMsg(e.message);return{campaigns:[]};});setCampaigns(c.campaigns||[]);
   setSelected(sel=>sel?(c.campaigns||[]).find(x=>x.id===sel.id)||sel:sel);
   if(me.user){
-   const [s,bs,mc,w]=await Promise.all([api('/api/submissions').catch(()=>({submissions:[]})),api('/api/submissions?scope=brand').catch(()=>({submissions:[]})),api('/api/campaigns?mine=1').catch(()=>({campaigns:[]})),api('/api/withdrawals').catch(()=>({withdrawals:[]}))]);
-   setSubs(s.submissions||[]);setBrandSubs(bs.submissions||[]);setMyCampaigns(mc.campaigns||[]);setWds(w.withdrawals||[]);
+   const [s,bs,mc,w,dep]=await Promise.all([api('/api/submissions').catch(()=>({submissions:[]})),api('/api/submissions?scope=brand').catch(()=>({submissions:[]})),api('/api/campaigns?mine=1').catch(()=>({campaigns:[]})),api('/api/withdrawals').catch(()=>({withdrawals:[]})),api('/api/deposits').catch(()=>({methods:[],deposits:[]}))]);
+   setSubs(s.submissions||[]);setBrandSubs(bs.submissions||[]);setMyCampaigns(mc.campaigns||[]);setWds(w.withdrawals||[]);setDepData(dep);
    if(me.user.isAdmin)setAdmin(await api('/api/admin').catch(()=>null));
-  } else {setSubs([]);setBrandSubs([]);setMyCampaigns([]);setWds([]);setAdmin(null);}
+  } else {setSubs([]);setBrandSubs([]);setMyCampaigns([]);setWds([]);setDepData({methods:[],deposits:[]});setAdmin(null);}
   setLoading(false);
  }
  useEffect(()=>{const q=new URLSearchParams(location.search);
   const gerr={google:'Login Google gagal, coba lagi ya.',google_state:'Sesi login Google kedaluwarsa atau pindah browser. Klik Lanjut dengan Google lagi dari browser yang sama ya.',google_denied:'Login Google dibatalkan. Klik Lanjut dengan Google kalau mau coba lagi.',google_token:'Google menolak proses login. Coba lagi sebentar ya; kalau terus gagal, kabari admin.',google_userinfo:'Data akun Google gagal dibaca. Coba lagi ya.',google_unverified:'Email Google kamu belum terverifikasi di Google. Verifikasi dulu atau daftar pakai email.',google_config:'Login Google belum terhubung di server. Kabari admin ya.',google_db:'Akun gagal dibuat di server. Coba lagi sebentar ya.',google_oauth:'Login Google gagal dari sisi Google. Coba lagi ya.'};
   if(gerr[q.get('error')])setMsg(gerr[q.get('error')]);
-  load().then(()=>{const v=q.get('view');const ok=['home','how','marketplace','dashboard','myclips','wallet','auth','verify','brand','profile','admin'];
+  load().then(()=>{const v=q.get('view');const ok=['home','how','marketplace','dashboard','myclips','wallet','auth','verify','brand','deposit','profile','admin'];
    if(v&&ok.includes(v))setView(v);});},[]);
  function go(v){setView(v);window.scrollTo({top:0,behavior:'smooth'});}
  function needLogin(role){if(!user){setForm(f=>({...f,role}));setAuthMode('register');go('auth');return;}
   if(!user.role_chosen){go('dashboard');setMsg('Pilih peran dulu ya: Brand, Clipper, atau Keduanya.');return;}
   if(role==='brand'&&!(user.role==='brand'||user.role==='both'||user.isAdmin)){go('dashboard');setMsg('Akun kamu peran Clipper. Ganti peran di Profil kalau mau buat campaign.');return;}
   go(role==='brand'?'brand':'marketplace');}
+ function goDeposit(c){if(!user){needLogin('brand');return;}
+  if(!(user.role==='brand'||user.role==='both'||user.isAdmin)){go('dashboard');setMsg('Deposit budget khusus akun Brand. Ganti peran di Profil jadi Brand/Keduanya.');return;}
+  const target=c||myCampaigns.find(x=>x.status==='pending_funding');
+  setForm(f=>({...f,dep_campaign:target?String(target.id):f.dep_campaign,dep_amount:target?String(Math.max(0,Number(target.budget)-Number(target.funded_amount))):f.dep_amount}));
+  go('deposit');}
  async function chooseRole(role){await act(async()=>{await api('/api/auth/me',{method:'PUT',body:JSON.stringify({role})});setView(role==='brand'?'brand':'dashboard');return{message:'Peran tersimpan: '+roleLabel(role)};});}
  const busy=useRef(false);
  async function act(fn){if(busy.current)return;busy.current=true;setMsg('');try{const d=await fn();setMsg(d.message||'Berhasil');await load();return d;}catch(e){setMsg(e.message);}finally{busy.current=false;}}
@@ -68,6 +74,7 @@ export default function Page(){
    {[['dashboard','⌂ Dashboard'],['marketplace','◎ Campaigns'],['wallet','◉ Pendapatan'],['profile','☺ Profil']].map(([v,l])=><button key={v} className={view===v?'on':''} onClick={()=>{if(v==='profile')setForm(user);go(v);}}>{l}</button>)}
    <div className="side-sep">Kreator</div><button className={view==='myclips'?'on':''} onClick={()=>go('myclips')}>▷ Klip Saya <span className="sp"/>{pendingSubs>0&&<span className="badge amber">{pendingSubs} pending</span>}</button>
    <div className="side-sep">Brand</div><button className={view==='brand'?'on':''} onClick={()=>needLogin('brand')}>＋ Buat / Kelola Campaign</button>
+   <button className={view==='deposit'?'on':''} onClick={()=>goDeposit()}>⬆ Deposit Budget {depData.deposits.some(d=>d.status==='pending')&&<span className="badge amber">{depData.deposits.filter(d=>d.status==='pending').length} pending</span>}</button>
    {user.isAdmin&&<button className={view==='admin'?'on':''} onClick={()=>go('admin')}>⚙ Admin</button>}
    <span className="sp"/><div className="side-balance"><span>Saldo</span><b>{rp(user.balance)}</b></div>
    <button onClick={()=>act(async()=>{await api('/api/auth/logout',{method:'POST'});setUser(null);setView('home');return{message:'Sampai jumpa!'};})}>↩ Logout</button>
@@ -111,7 +118,7 @@ export default function Page(){
 
   {view==='how'&&<><h1 className="page-title">Cara kerja FYPay</h1><HowItWorks/>
    <div className="grid2"><div className="card"><h2>Untuk Clipper</h2><ul className="checklist"><li>Daftar gratis dan lengkapi akun sosial</li><li>Pilih campaign dengan rate terbaik</li><li>Edit materi jadi klip orisinal</li><li>Submit link, views diverifikasi</li><li>Saldo masuk dan bisa ditarik</li></ul><button onClick={()=>needLogin('clipper')}>Join Campaign</button></div>
-   <div className="card"><h2>Untuk Brand</h2><ul className="checklist"><li>Atur brief, hashtag, rate, dan budget</li><li>Transfer budget manual ke admin</li><li>Campaign aktif setelah dana terkonfirmasi</li><li>Review klip dan views terverifikasi</li><li>Sisa budget bisa ditarik kembali</li></ul><button onClick={()=>needLogin('brand')}>Buat Campaign</button></div></div></>}
+   <div className="card"><h2>Untuk Brand</h2><ul className="checklist"><li>Atur brief, hashtag, rate, dan budget</li><li>Deposit budget ke akun deposit FYPay (bank/e-wallet) pakai kode unik</li><li>Kirim link bukti transfer, campaign aktif setelah deposit terkonfirmasi admin</li><li>Review klip dan views terverifikasi</li><li>Sisa budget bisa ditarik kembali</li></ul><button onClick={()=>needLogin('brand')}>Buat Campaign</button></div></div></>}
 
   {view==='marketplace'&&<><span className="eyebrow">Marketplace campaign</span><h1 className="page-title">Pilih campaign, bikin klip, kumpulin views.</h1>
    <p className="lead">Bandingkan rate, sisa budget, platform, dan deadline sebelum join. Baca brief lengkap di halaman detail.</p>
@@ -140,7 +147,7 @@ export default function Page(){
    <div className="tabs clip-tabs">{[['all','Semua'],['pending','Pending'],['approved','Disetujui'],['rejected','Ditolak']].map(([v,l])=><button key={v} className={clipTab===v?'on':''} onClick={()=>setClipTab(v)}>{l} ({v==='all'?subs.length:subs.filter(x=>x.status===v).length})</button>)}</div>
    <div className="grid2">
     <section className="card"><h3>Klip saya — {clipTab==='all'?'semua status':statusLabel(clipTab)}</h3>{!subs.filter(x=>clipTab==='all'||x.status===clipTab).length?<Empty small title="Belum ada klip di tab ini" text="Join campaign dari marketplace, lalu pantau statusnya di sini."/>:subs.filter(x=>clipTab==='all'||x.status===clipTab).slice(0,8).map(s=><ClipRow key={s.id} s={s}/>)}</section>
-    <section className="card"><h3>Campaign saya</h3>{!myCampaigns.length?<Empty small title="Belum ada campaign" text="Brand bisa membuat campaign pertamanya di sini."/>:myCampaigns.slice(0,5).map(c=><div className="row" key={c.id}><div><b>{c.title}</b><div className="muted">Sisa budget kreator {rp(remaining(c))}</div></div><span className={badgeClass(c.status)}>{statusLabel(c.status)}</span></div>)}</section>
+    <section className="card"><h3>Campaign saya</h3>{!myCampaigns.length?<Empty small title="Belum ada campaign" text="Brand bisa membuat campaign pertamanya di sini."/>:myCampaigns.slice(0,5).map(c=><div className="row" key={c.id}><div><b>{c.title}</b><div className="muted">Sisa budget kreator {rp(remaining(c))}{c.status==='pending_funding'?' · perlu deposit '+rp(Math.max(0,Number(c.budget)-Number(c.funded_amount))):''}</div></div><span className={badgeClass(c.status)}>{statusLabel(c.status)}</span>{c.status==='pending_funding'&&<button className="small" onClick={()=>goDeposit(c)}>Deposit Budget</button>}</div>)}</section>
    </div>
    <section className="section"><div className="section-head"><h2>Rekomendasi campaign</h2><button className="ghost" onClick={()=>go('marketplace')}>Marketplace →</button></div>
     <CampaignGrid campaigns={filtered.slice(0,3)} open={c=>{setSelected(c);setDetailTab('detail');setBriefAck(false);go('detail');}} user={user} needLogin={needLogin}/></section>
@@ -201,18 +208,60 @@ export default function Page(){
     <span>Fee platform 10%<b>{rp(fee)}</b></span><span>Budget kreator<b>{rp(budget-fee)}</b></span>
     <span>Min–max views/klip<b>{num(form.min_views||1000)} – {num(form.max_views||2000000)}</b></span><span>Deadline<b>{form.deadline?fmtDate(form.deadline):'Tanpa deadline'}</b></span></div>
     <p className="muted">Brief: {form.brief||'Belum ditulis.'}</p>
-    <p className="muted">Setelah dibuat, status campaign <b>Menunggu dana</b>. Transfer budget manual ke admin; campaign aktif dan tampil ke clipper hanya setelah dana terkonfirmasi.</p>
+    <p className="muted">Setelah dibuat, status campaign <b>Menunggu dana</b>. Buka menu <b>Deposit Budget</b>, transfer ke akun deposit FYPay (bank/e-wallet) sesuai nominal + kode unik, kirim link bukti; campaign aktif dan tampil ke clipper hanya setelah deposit terkonfirmasi admin.</p>
     <button className="ghost" onClick={()=>setWizard(2)}>← Kembali</button>{' '}
-    <button onClick={()=>act(async()=>{const d=await api('/api/campaigns',{method:'POST',body:JSON.stringify(form)});setWizard(1);return d;})}>Buat Campaign</button></>}
+    <button onClick={()=>act(async()=>{const d=await api('/api/campaigns',{method:'POST',body:JSON.stringify(form)});setWizard(1);if(d.campaign)goDeposit(d.campaign);return d;})}>Buat Campaign & Deposit</button></>}
     </div>
 
    <div className="card"><h2>Campaign saya</h2>{!myCampaigns.length?<Empty small title="Belum ada campaign" text="Campaign yang kamu buat akan muncul di sini."/>:myCampaigns.map(c=>{const rem=remaining(c);const pct=c.creator_budget?Math.min(100,Number(c.spent)/Number(c.creator_budget)*100):0;return <div className="row" key={c.id}><div style={{flex:1}}><b>{c.title}</b> <span className={badgeClass(c.status)}>{statusLabel(c.status)}</span>
     <div className="muted">Budget {rp(c.budget)} · fee {rp(c.platform_fee)} · kreator {rp(c.creator_budget)} · terpakai {rp(c.spent)} · dana masuk {rp(c.funded_amount)} · sisa {rp(rem)}</div>
     <div className="progress" style={{marginTop:9}}><i style={{width:pct+'%'}}/></div>
-    {c.status==='pending_funding'&&<div className="muted">Menunggu transfer manual {rp(Math.max(0,Number(c.budget)-Number(c.funded_amount)))} dan konfirmasi admin.</div>}{c.status_reason&&<div className="muted">Alasan status: {c.status_reason}</div>}</div>
+    {c.status==='pending_funding'&&<div className="muted">Menunggu deposit {rp(Math.max(0,Number(c.budget)-Number(c.funded_amount)))} dan konfirmasi admin. <button className="small" onClick={()=>goDeposit(c)}>Deposit Budget</button></div>}{c.status_reason&&<div className="muted">Alasan status: {c.status_reason}</div>}</div>
     {rem>0&&Number(c.funded_amount)>0&&<button className="ghost small" onClick={()=>act(()=>api('/api/withdrawals',{method:'POST',body:JSON.stringify({kind:'brand_refund',campaign_id:c.id,amount:rem})}))}>Tarik sisa {rp(rem)}</button>}</div>;})}</div>
 
    <div className="card"><h2>Review klip masuk</h2>{!brandSubs.length?<Empty small title="Belum ada klip masuk" text="Klip clipper untuk campaign kamu akan masuk antrean review di sini."/>:brandSubs.map(s=><ReviewRow key={s.id} s={s} form={form} set={set} act={act}/>)}</div></div>
+  </>:<Gate go={()=>needLogin('brand')}/>)}
+
+  {view==='deposit'&&(user&&!(user.role==='brand'||user.role==='both'||user.isAdmin)?<div className="empty" style={{marginTop:42}}><div className="icon">🏷️</div><h3>Deposit budget khusus Brand</h3><p className="muted">Akun kamu peran {roleLabel(user.role)}. Ganti peran di Profil jadi Brand atau Keduanya dulu ya.</p><button onClick={()=>{setForm(user);go('profile');}}>Ganti Peran di Profil</button></div>:user?<>
+   <span className="eyebrow">Brand · Deposit Budget</span><h1 className="page-title">Deposit budget campaign</h1>
+   <p className="lead">Transfer ke akun deposit FYPay di bawah sesuai <b>total transfer (nominal + kode unik)</b>, lalu kirim link bukti transfer. Campaign aktif setelah admin mengonfirmasi deposit masuk; deposit sebagian tercatat dan campaign aktif begitu dana penuh.</p>
+   <div className="grid2">
+   <div className="card"><h2>1 · Buat instruksi deposit</h2>
+    {!myCampaigns.filter(c=>c.status==='pending_funding').length?<Empty small title="Tidak ada campaign menunggu dana" text="Buat campaign dulu, atau semua campaign kamu sudah terdanai." action={<button onClick={()=>needLogin('brand')}>Buat Campaign</button>}/>:<>
+    <label>Campaign</label><select value={form.dep_campaign||''} onChange={e=>{const c=myCampaigns.find(x=>String(x.id)===e.target.value);set('dep_campaign',e.target.value);if(c)set('dep_amount',String(Math.max(0,Number(c.budget)-Number(c.funded_amount))));}}>
+     <option value="">Pilih campaign menunggu dana…</option>
+     {myCampaigns.filter(c=>c.status==='pending_funding').map(c=><option key={c.id} value={c.id}>{c.title} — perlu {rp(Math.max(0,Number(c.budget)-Number(c.funded_amount)))} dari budget {rp(c.budget)}</option>)}</select>
+    <label>Nominal deposit budget (Rp)</label><input type="number" min="1" value={form.dep_amount||''} onChange={e=>set('dep_amount',e.target.value)}/>
+    <p className="muted">Nominal ini yang dihitung masuk budget campaign. Kode unik 3 digit ditambahkan di total transfer hanya untuk identifikasi.</p>
+    <label>Metode deposit</label>
+    {!depData.methods.length?<Empty small title="Akun deposit belum diatur admin" text="Admin FYPay belum mengisi akun bank/e-wallet tujuan deposit. Hubungi admin, atau kalau kamu owner, isi di menu Admin → Akun Deposit Brand."/>
+    :depData.methods.map(m=><label key={m.id} className="method-card"><input type="radio" name="dep_method" checked={String(form.dep_method||depData.methods[0].id)===String(m.id)} onChange={()=>set('dep_method',String(m.id))}/>
+     <span><b>{m.kind==='ewallet'?'E-wallet':'Bank'} {m.provider_name}</b><br/><span className="method-num">{m.account_number}</span> <button type="button" className="ghost small" onClick={e=>{e.preventDefault();navigator.clipboard?.writeText(m.account_number);setMsg('Nomor akun deposit disalin.');}}>Salin nomor</button><br/>
+     <span className="muted">a.n. {m.account_name}{m.instructions?' · '+m.instructions:''}</span></span></label>)}
+    <button disabled={!form.dep_campaign||!(Number(form.dep_amount)>0)||!depData.methods.length} onClick={()=>act(async()=>{const d=await api('/api/deposits',{method:'POST',body:JSON.stringify({campaign_id:Number(form.dep_campaign),amount:Number(form.dep_amount),payment_method_id:Number(form.dep_method||depData.methods[0].id)})});setDepInstr(d.deposit);return d;})}>Buat Kode Deposit</button>
+    </>}
+   </div>
+   <div className="card"><h2>2 · Transfer & kirim bukti</h2>
+    {depInstr?<>
+     <div className="budget-box"><div className="row" style={{border:0,padding:'0 0 7px'}}><span>Total transfer persis</span><b className="budget-big">{rp(depInstr.total_amount)}</b></div>
+     <div className="muted">Nominal budget {rp(depInstr.amount)} + kode unik <b>{depInstr.unique_code}</b> · Campaign: {depInstr.campaign_title||('#'+depInstr.campaign_id)}</div>
+     <div className="muted" style={{marginTop:7}}>Tujuan: <b>{depInstr.method_label}</b> · <span className="method-num">{depInstr.account_number}</span> a.n. {depInstr.account_name} <button type="button" className="ghost small" onClick={()=>{navigator.clipboard?.writeText(String(depInstr.total_amount));setMsg('Total transfer disalin.');}}>Salin total</button></div>
+     {depInstr.instructions&&<div className="muted" style={{marginTop:7}}>{depInstr.instructions}</div>}
+     <div className="muted" style={{marginTop:7}}>Kalau ada kolom berita/catatan transfer, tulis: <b>FYPAY-{depInstr.campaign_id}-{depInstr.unique_code}</b></div></div>
+     <label style={{marginTop:14,display:'block'}}>Link bukti transfer (https://…)</label>
+     <input placeholder="https://drive.google.com/… atau link gambar bukti" value={form['proof'+depInstr.id]||''} onChange={e=>set('proof'+depInstr.id,e.target.value)}/>
+     <label>Catatan (opsional)</label><input placeholder="Nama pengirim / jam transfer" value={form['depnote'+depInstr.id]||''} onChange={e=>set('depnote'+depInstr.id,e.target.value)}/>
+     <button disabled={!form['proof'+depInstr.id]} onClick={()=>act(async()=>{const d=await api('/api/deposits',{method:'PATCH',body:JSON.stringify({id:depInstr.id,proof_url:form['proof'+depInstr.id],note:form['depnote'+depInstr.id]||''})});setDepInstr(null);return d;})}>Kirim Konfirmasi Deposit</button>
+    </>:<Empty small title="Belum ada instruksi deposit aktif" text="Isi campaign, nominal, dan metode di sebelah kiri, lalu klik Buat Kode Deposit. Total transfer + kode unik tampil di sini."/>}
+   </div></div>
+   <div className="card" style={{marginTop:16}}><h2>Riwayat deposit saya</h2>
+    {!depData.deposits.length?<Empty small title="Belum ada deposit" text="Deposit yang kamu buat tampil di sini dengan status pending, terkonfirmasi, atau ditolak."/>
+    :depData.deposits.map(d=><div className="row" key={d.id}><div style={{flex:1}}><b>{rp(d.amount)}</b> <span className="muted">total transfer {rp(d.total_amount)} · kode unik {d.unique_code}</span>
+     <div className="muted">{d.campaign_title} · {d.method_label} {d.account_number} a.n. {d.account_name} · {fmtDate(d.created_at)}{d.proof_url?<> · <a href={d.proof_url} target="_blank" rel="noreferrer">bukti transfer ↗</a></>:' · bukti belum dikirim'}{d.review_note?' · Catatan admin: '+d.review_note:''}</div>
+     {d.status==='pending'&&!d.proof_url&&<><input placeholder="Link bukti transfer https://…" value={form['proof'+d.id]||''} onChange={e=>set('proof'+d.id,e.target.value)}/>
+      <button className="small" disabled={!form['proof'+d.id]} onClick={()=>act(()=>api('/api/deposits',{method:'PATCH',body:JSON.stringify({id:d.id,proof_url:form['proof'+d.id]})}))}>Kirim Bukti</button></>}
+     </div><span className={badgeClass(d.status)}>{depLabel(d.status)}</span></div>)}
+   </div>
   </>:<Gate go={()=>needLogin('brand')}/>)}
 
   {view==='profile'&&(user?<><span className="eyebrow">Akun</span><h1 className="page-title">Profil & payout</h1>
@@ -226,6 +275,35 @@ export default function Page(){
   {view==='admin'&&user?.isAdmin&&admin&&<><span className="eyebrow">Owner only</span><h1 className="page-title">Admin FYPay</h1>
    <section className="kpis"><div className="kpi"><span>Dana brand masuk</span><b>{rp(admin.totals?.funded)}</b></div><div className="kpi"><span>Fee platform</span><b>{rp(admin.totals?.fees)}</b></div><div className="kpi"><span>Payout kreator</span><b>{rp(admin.totals?.spent)}</b></div><div className="kpi"><span>Refund brand</span><b>{rp(admin.totals?.refunded)}</b></div></section>
    <div className="stack">
+   <div className="card"><h2>Akun Deposit Brand</h2>
+    <p className="muted">Akun bank/e-wallet tujuan deposit budget brand. Ini yang tampil di halaman Deposit Budget brand — isi nomor rekening/e-wallet kamu sendiri di sini, jangan dibagikan lewat chat.</p>
+    <div className="formgrid">
+     <div><label>Jenis</label><select value={form.pm_kind||'bank'} onChange={e=>set('pm_kind',e.target.value)}><option value="bank">Bank</option><option value="ewallet">E-wallet</option></select></div>
+     <div><label>Nama bank / e-wallet</label><input placeholder="BCA / BRI / DANA / OVO / GoPay…" value={form.pm_provider||''} onChange={e=>set('pm_provider',e.target.value)}/></div>
+     <div><label>Nomor rekening / e-wallet</label><input placeholder="Nomor tujuan deposit" value={form.pm_number||''} onChange={e=>set('pm_number',e.target.value)}/></div>
+     <div><label>Atas nama</label><input placeholder="Nama pemilik akun" value={form.pm_name||''} onChange={e=>set('pm_name',e.target.value)}/></div>
+     <div><label>Urutan tampil</label><input type="number" min="0" value={form.pm_sort||0} onChange={e=>set('pm_sort',e.target.value)}/></div>
+     <div><label>Instruksi tambahan (opsional)</label><input placeholder="Mis. transfer antarbank pakai BI-FAST" value={form.pm_instructions||''} onChange={e=>set('pm_instructions',e.target.value)}/></div>
+    </div>
+    <button onClick={()=>act(async()=>{const d=await api('/api/admin',{method:'POST',body:JSON.stringify({action:'savePaymentMethod',id:form.pm_id||undefined,kind:form.pm_kind||'bank',provider_name:form.pm_provider,account_number:form.pm_number,account_name:form.pm_name,instructions:form.pm_instructions||'',sort_order:Number(form.pm_sort||0),is_active:true})});setForm(f=>({...f,pm_id:'',pm_provider:'',pm_number:'',pm_name:'',pm_instructions:'',pm_sort:0}));return{message:form.pm_id?'Akun deposit diperbarui.':'Akun deposit ditambahkan dan tampil ke brand.'};})}>{form.pm_id?'Simpan Perubahan Akun Deposit':'Tambah Akun Deposit'}</button>
+    {form.pm_id&&<>{' '}<button className="ghost" onClick={()=>setForm(f=>({...f,pm_id:'',pm_provider:'',pm_number:'',pm_name:'',pm_instructions:'',pm_sort:0}))}>Batal Edit</button></>}
+    {!(admin.paymentMethods||[]).length?<Empty small title="Belum ada akun deposit" text="Brand belum bisa deposit sebelum kamu mengisi minimal satu akun bank/e-wallet di form atas."/>
+    :(admin.paymentMethods||[]).map(m=><div className="row" key={m.id}><div><b>{m.kind==='ewallet'?'E-wallet':'Bank'} {m.provider_name}</b> <span className={m.is_active?'badge green':'badge red'}>{m.is_active?'Aktif':'Nonaktif'}</span>
+     <div className="muted"><span className="method-num">{m.account_number}</span> a.n. {m.account_name}{m.instructions?' · '+m.instructions:''}</div></div>
+     <button className="ghost small" onClick={()=>setForm(f=>({...f,pm_id:m.id,pm_kind:m.kind,pm_provider:m.provider_name,pm_number:m.account_number,pm_name:m.account_name,pm_instructions:m.instructions||'',pm_sort:m.sort_order||0}))}>Edit</button>
+     <button className="ghost small" onClick={()=>act(()=>api('/api/admin',{method:'POST',body:JSON.stringify({action:'togglePaymentMethod',id:m.id})}))}>{m.is_active?'Nonaktifkan':'Aktifkan'}</button></div>)}
+   </div>
+   <div className="card"><h2>Deposit Brand</h2>
+    {!(admin.deposits||[]).length?<Empty small title="Belum ada deposit brand" text="Konfirmasi deposit brand masuk antrean di sini."/>
+    :(admin.deposits||[]).map(d=><div className="row" key={d.id}><div style={{flex:1}}><b>{rp(d.amount)}</b> <span className="muted">total transfer {rp(d.total_amount)} · kode unik {d.unique_code}</span> <span className={badgeClass(d.status)}>{depLabel(d.status)}</span>
+     <div className="muted">{d.email} · {d.campaign_title} (budget {rp(d.campaign_budget)}, dana masuk {rp(d.funded_amount)}) · {d.method_label} {d.account_number} a.n. {d.account_name} · {fmtDate(d.created_at)}{d.note?' · Catatan brand: '+d.note:''}{d.review_note?' · Catatan admin: '+d.review_note:''}</div>
+     {d.proof_url?<div><a href={d.proof_url} target="_blank" rel="noreferrer">Lihat bukti transfer ↗</a></div>:<div className="muted">Bukti transfer belum dikirim brand.</div>}
+     {d.status==='pending'&&<input placeholder="Catatan admin (alasan tolak / keterangan)" value={form['depadmin'+d.id]||''} onChange={e=>set('depadmin'+d.id,e.target.value)}/>}
+     </div>
+     {d.status==='pending'&&<><button className="small" disabled={!d.proof_url} onClick={()=>act(()=>api('/api/admin',{method:'POST',body:JSON.stringify({action:'reviewDeposit',id:d.id,status:'confirmed',note:form['depadmin'+d.id]||''})}))}>Konfirmasi Deposit</button>
+     <button className="danger small" onClick={()=>act(()=>api('/api/admin',{method:'POST',body:JSON.stringify({action:'reviewDeposit',id:d.id,status:'rejected',note:form['depadmin'+d.id]||''})}))}>Tolak</button></>}
+     </div>)}
+   </div>
    <div className="card"><h2>User</h2>{!admin.users.length?<Empty small title="Belum ada user" text="User terdaftar muncul di sini."/>:admin.users.map(u=><div className="row" key={u.id}><div><b>{u.email}</b><div className="muted">{roleLabel(u.role)} · {u.verified?'terverifikasi':'belum verifikasi'} · saldo {rp(u.balance)}</div></div>{!u.verified&&<button className="small" onClick={()=>act(()=>api('/api/admin',{method:'POST',body:JSON.stringify({action:'activateUser',id:u.id})}))}>Aktifkan</button>}</div>)}</div>
    <div className="card"><h2>Campaign & dana brand</h2>{!admin.campaigns.length?<Empty small title="Belum ada campaign" text="Campaign brand muncul di sini untuk konfirmasi dana."/>:admin.campaigns.map(c=><div className="row" key={c.id}><div style={{flex:1}}><b>{c.title}</b> <span className={badgeClass(c.status)}>{statusLabel(c.status)}</span><div className="muted">{c.owner_email} · budget {rp(c.budget)} · fee {rp(c.platform_fee)} · masuk {rp(c.funded_amount)} · terpakai {rp(c.spent)}</div>
     <input placeholder="Nominal transfer masuk" type="number" onChange={e=>set('fund'+c.id,e.target.value)}/><input placeholder="Alasan status (jeda/selesai/ditolak)" onChange={e=>set('cnote'+c.id,e.target.value)}/></div><div className="cta" style={{margin:0}}>

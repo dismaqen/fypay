@@ -72,3 +72,7 @@ footer{border-top:1px solid #20241d;margin-top:64px;padding:28px 0;color:#8d9385
 @media(max-width:900px){.shell{grid-template-columns:1fr;padding:0 14px 96px}.sidebar{display:none}.calc{grid-template-columns:1fr}}
 
 @media(max-width:560px){.hide-s{display:none!important}.topbar-in{gap:2px;padding:11px 10px}.logo{font-size:20px}.navlinks button{padding:8px 7px;font-size:14px}}
+.method-card{display:flex;gap:12px;align-items:flex-start;background:#0c0e0b;border:1px solid #2b3027;border-radius:15px;padding:14px;margin:0 0 10px;cursor:pointer;color:#f4f6ef;font-size:15px}
+.method-card:has(input:checked){border-color:#c8f542;background:#141a0e}
+.method-card input{width:20px;height:20px;flex:none;margin:2px 0 0;accent-color:#c8f542}
+.method-num{font-weight:850;letter-spacing:.02em;color:#c8f542}
